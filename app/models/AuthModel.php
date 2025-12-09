@@ -7,12 +7,15 @@
     use Config\utils\CustomException as excep;
 
     class AuthModel{
+        
         public static function sign_in(string $name, string $password){
             $res = AuthService::sign_in($name, $password);
+            
             if($res->error) throw new excep("004");
+            
             $msg = $res->msg;
-            //Para quitar datos específicos de un objeto, se usa unset
             unset($msg->password);
+            
             return [
                 "error" => false,
                 "msg" =>[
@@ -25,14 +28,22 @@
                 ]
             ];
         }
+        
+        // Registro PÚBLICO
         public static function sign_up(string $name, string $password, string $phone){
-            //Genera un id
             $id = util::uuid();
-            //Hashear contraseña
             $pass_hash = util::hash($password);
-            return AuthService::sign_up($name, $pass_hash, $id,$phone);
+            // : Asigna rol "3" (Cliente) automáticamente
+            return AuthService::sign_up($name, $pass_hash, $id, $phone, "3");
+        }
+        
+        // Creación INTERNA (Admin)
+        public static function create_user(string $name, string $password, string $phone, string $rol){
+            $id = util::uuid();
+            $pass_hash = util::hash($password);
+            // Pasa el rol específico (0, 1 o 2)
+            return AuthService::sign_up($name, $pass_hash, $id, $phone, $rol);
         }
 
     }
-
 ?>

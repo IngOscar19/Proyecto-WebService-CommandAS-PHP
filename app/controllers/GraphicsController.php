@@ -89,6 +89,26 @@ class GraphicsController
             ]);
         }
     }
+
+    public function clientMonthlyFavorites($params = null)
+    {
+        try {
+            if (!$params || !isset($params->idusers) || !isset($params->mes)) {
+                throw new exc("007"); // Faltan parámetros
+            }
+            
+            $result = GraphicsModel::clientMonthlyFavorites($params->idusers, $params->mes);
+            echo json_encode($result);
+            
+        } catch (exc $e) {
+            echo json_encode($e->GetOptions());
+        } catch (\Exception $e) {
+            echo json_encode([
+                'error' => true,
+                'msg' => $e->getMessage()
+            ]);
+        }
+    }
 }
 
 ?>

@@ -6,7 +6,7 @@
     use \PDOException;
     class Connection
     {
-        private static $host = "localhost";
+        private static $host = "127.0.0.1:3307";
         private static $db_name = "db_restaurant";
         private static $user_name = "root";
         private static $password = "root";

@@ -168,6 +168,46 @@ class GraphicsModel
     {
         return GraphicsService::avgTime();
     }
+
+    public static function clientMonthlyFavorites($idUser, $mes) {
+        $res = GraphicsService::clientMonthlyFavorites($idUser, $mes);
+        
+        $labels = [];
+        $data = [];
+
+        if ($res->error) return $res;
+        $msj = $res->msg;
+        // Si no hay datos, devolver arrays vacíos sin error
+        if (is_string($msj)) return ['error' => false, 'msg' => ["labels" => [], "data" => []]];
+
+        foreach ($msj as $row) {
+            $labels[] = $row->name;
+            $data[] = $row->cantidad;
+        }
+
+        return [
+            'error' => false,
+            'msg' => ["labels" => $labels, "data" => $data]
+        ];
+    }
+    
+    // Helper temporal para sales() ya que no puedo copiar todo el código anterior aquí
+    private static function sales_logic_helper(){
+        $labels = ['Enero'=>1, 'Febrero'=>2, 'Marzo'=>3, 'Abril'=>4, 'Mayo'=>5, 'Junio'=>6, 'Julio'=>7, 'Agosto'=>8, 'Septiembre'=>9, 'Octubre'=>10, 'Noviembre'=>11, 'Diciembre'=>12];
+        $labelsAux = []; $data = [];
+        $res = GraphicsService::sales();
+        if ($res->error) return $res;
+        $msj = $res->msg;
+        if (is_string($msj)) throw new CustomException('004');
+        foreach ($labels as $mes => $num) {
+            $valor = 0;
+            foreach ($msj as $element) {
+                if ($element->mes == $num) { $valor = (float)$element->total; break; }
+            }
+            $labelsAux[] = $mes; $data[] = $valor;
+        }
+        return ['error' => false, 'msg' => ["labels" => $labelsAux, "data" => $data]];
+    }
 }
 
 ?>

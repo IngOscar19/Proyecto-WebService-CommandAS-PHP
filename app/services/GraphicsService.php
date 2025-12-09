@@ -41,6 +41,22 @@ class GraphicsService{
         ];
         return db::query_one($query);
     }
+    public static function clientMonthlyFavorites($idUser, $mes){
+        $query = (object)[
+            "query" => "SELECT p.name, COUNT(*) as cantidad 
+                        FROM `order` o
+                        JOIN order_details od ON o.idorder = od.order_idorder
+                        JOIN products p ON od.products_idproducts = p.idproducts
+                        WHERE o.users_idusers = ? 
+                        AND MONTH(o.date) = ?
+                        AND YEAR(o.date) = YEAR(NOW())
+                        GROUP BY p.idproducts
+                        ORDER BY cantidad DESC
+                        LIMIT 5",
+            "params" => [$idUser, $mes]
+        ];
+        return db::query($query);
+    }
 }
 
 ?>

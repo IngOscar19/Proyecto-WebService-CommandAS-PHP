@@ -5,23 +5,104 @@ use Config\database\Methods as db;
 use Config\utils\Utils;
 
 class MenuService{
-    public static function viewIngredients(){
-        $query = (object)[
-            "query" => "SELECT p.idproducts, p.name, p.price, p.description, p.category_idcategory, c.name as name_category FROM products as p JOIN category c ON c.idcategory = p.category_idcategory WHERE p.active = 1 ORDER BY p.category_idcategory, p.name",
-            "params" => []
-        ];
-        $res = db::query($query);
-        $msg = $res->msg;
-        foreach ($msg as $key => $value) {
+    public function viewIngredients() {
+        try {
+            // Consulta principal: obtener todos los productos activos
+            $sql = "SELECT 
+                        p.idproducts,
+                        p.name,
+                        p.price,
+                        p.description,
+                        p.category_idcategory,
+                        c.name AS name_category
+                    FROM products p
+                    INNER JOIN category c ON p.category_idcategory = c.idcategory
+                    WHERE p.active = 1
+                    ORDER BY c.idcategory, p.name";
+            
             $query = (object)[
-                "query" => "SELECT i.idingredients, i.name, i.extra, i.cost, i.stock, i.required FROM products_ingredients pi JOIN ingredients i ON i.idingredients = pi.ingredients_idingredients WHERE pi.products_idProducts = ? ORDER BY i.name",
-                "params" => [$value->idproducts]
+                "query" => $sql,
+                "params" => []
             ];
-            $res2 = db::query($query);
-            $msg[$key]->ingredients=$res2->msg;
+            
+            // Usar tu método query() que retorna objeto con 'error' y 'msg'
+            $result = db::query($query);
+            
+            if ($result->error) {
+                return [
+                    'error' => true,
+                    'msg' => 'Error al consultar productos: ' . $result->msg
+                ];
+            }
+            
+            $products = $result->msg ?? [];
+            
+            if (empty($products)) {
+                return [
+                    'error' => false,
+                    'msg' => []
+                ];
+            }
+            
+            // Obtener ingredientes para cada producto
+            foreach ($products as &$product) {
+                $productId = $product->idproducts;
+                
+                // Consulta de ingredientes desde products_ingredients
+                $sqlIngredients = "SELECT 
+                                    i.idingredients,
+                                    i.name,
+                                    i.cost,
+                                    i.stock,
+                                    pi.required,
+                                    pi.extra
+                                FROM products_ingredients pi
+                                INNER JOIN ingredients i ON pi.ingredients_idingredients = i.idingredients
+                                WHERE pi.products_idProducts = ?
+                                  AND i.active = 1
+                                ORDER BY pi.required DESC, i.name ASC";
+                
+                $queryIngredients = (object)[
+                    "query" => $sqlIngredients,
+                    "params" => [$productId]
+                ];
+                
+                $resultIngredients = db::query($queryIngredients);
+                
+                if ($resultIngredients->error) {
+                    error_log("Error al obtener ingredientes del producto {$productId}: " . $resultIngredients->msg);
+                    $product->ingredients = [];
+                    continue;
+                }
+                
+                $ingredients = $resultIngredients->msg ?? [];
+                
+                // Convertir ingredientes a array con tipos correctos
+                $product->ingredients = array_map(function($ing) {
+                    return [
+                        'idingredients' => $ing->idingredients,
+                        'name' => $ing->name,
+                        'cost' => (float)$ing->cost,
+                        'stock' => (int)$ing->stock,
+                        'required' => (int)$ing->required,
+                        'extra' => (float)$ing->extra
+                    ];
+                }, $ingredients);
+            }
+            
+            // IMPORTANTE: Retornar en el formato esperado por el frontend
+            return [
+                'error' => false,
+                'msg' => $products
+            ];
+            
+        } catch (\Exception $e) {
+            error_log("Error en viewIngredients: " . $e->getMessage());
+            return [
+                'error' => true,
+                'msg' => 'Error al obtener el menú: ' . $e->getMessage()
+            ];
         }
-        return (object)["error"=>false, "msg"=>$msg];
-
     }
     /* public static function sql(){
         $query = (object)[

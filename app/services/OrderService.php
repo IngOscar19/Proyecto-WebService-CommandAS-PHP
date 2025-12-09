@@ -6,21 +6,27 @@ use Config\database\Methods as db;
 use Config\utils\Utils;
 
 class OrderService{
-    public static function createOrder(int $total, $origin, $comments, string $client, string $users_idusers, $order_details){
+    
+    // CORRECCIÓN: Se agrega $status como parámetro
+    public static function createOrder(float $total, $origin, $comments, string $client, string $users_idusers, $order_details, $status){
         $idOrder = Utils::uuid();
+        
+        // CORRECCIÓN: Se agrega la columna `status` al INSERT y el valor al array de parámetros
         $query[] = (object)[
-            "query" => "INSERT INTO `order`(`idorder`, `total`, `origin`, `comments`, `client`, `users_idusers`) VALUES (?,?,?,?,?,?)",
+            "query" => "INSERT INTO `order`(`idorder`, `total`, `origin`, `comments`, `client`, `users_idusers`, `status`) VALUES (?,?,?,?,?,?,?)",
             "params" =>[
                 $idOrder,
                 $total,
                 $origin,
                 $comments,
                 $client,
-                $users_idusers
+                $users_idusers,
+                $status // <--- Aquí se guarda el estatus que viene del Controlador
             ]
         ];
+
         foreach ($order_details as $value) {
-            $idOrderDetails =Utils::uuid();
+            $idOrderDetails = Utils::uuid();
             $query[] = (object)[
                 "query" => "INSERT INTO `order_details`(`idorderdetail`, `unit_price`, `order_type`, `comments`, `order_idorder`, `products_idproducts`) VALUES (?,?,?,?,?,?)",
                 "params" =>[
@@ -32,15 +38,18 @@ class OrderService{
                     $value->products_idproducts
                 ]
             ];
-            foreach ($value->not_ingredient as $ingredient) {
-                $query[] = (object)[
-                    "query" => "INSERT INTO `not_ingredient`(`ingredients_idingredients`, `order_details_idorderdetail`, `type`) VALUES (?,?,?)",
-                    "params" =>[
-                        $ingredient->ingredients_idingredients,
-                        $idOrderDetails,
-                        $ingredient->type,
-                    ]
-                ];
+            
+            if (isset($value->not_ingredient) && is_array($value->not_ingredient) && count($value->not_ingredient) > 0) {
+                foreach ($value->not_ingredient as $ingredient) {
+                    $query[] = (object)[
+                        "query" => "INSERT INTO `not_ingredient`(`ingredients_idingredients`, `order_details_idorderdetail`, `type`) VALUES (?,?,?)",
+                        "params" =>[
+                            $ingredient->ingredients_idingredients,
+                            $idOrderDetails,
+                            $ingredient->type,
+                        ]
+                    ];
+                }
             }
         }
         $res = db::save_transaction($query);
@@ -51,24 +60,30 @@ class OrderService{
             return $res;
         }
     }
+    
     public static function viewOrders(){
         $query = (object)[
-            "query" => "SELECT o.idorder, o.client, o.total, o.status, o.comments FROM `order` AS O WHERE active='1' ORDER BY o.date ASC",
+            "query" => "SELECT o.idorder, o.client, o.total, o.status, o.comments FROM `order` AS o WHERE o.active='1' ORDER BY o.date ASC",
             "params" => []
         ];
         return db::query($query);
     }
+    
     public static function viewOrder(string $idOrder){
         $query = (object)[
-            "query" => "SELECT o.idorder, o.client, o.total, o.status, o.comments, od.idorderdetail, 
-            od.order_type, od.comments as comments_product, p.name product, c.name category FROM `order` AS O 
+            "query" => "SELECT o.idorder, o.client, o.total, o.status, o.comments, MONTH(o.date) as mes, od.idorderdetail, 
+            od.order_type, od.comments as comments_product, p.name product, c.name category FROM `order` AS o 
             JOIN order_details od ON od.order_idorder = o.idorder 
             JOIN products p ON p.idproducts=od.products_idproducts 
-            JOIN category c ON c.idcategory =p.category_idcategory WHERE idorder=?",
+            JOIN category c ON c.idcategory=p.category_idcategory WHERE o.idorder=?",
             "params" => [$idOrder]
         ];
         $res = db::query($query);
+
+        if($res->error) return $res;
         $msg = $res->msg;
+        if(!is_array($msg)) return (object)["error"=>true, "msg"=>"Orden vacía"];
+
         foreach ($msg as $key => $value) {
             $query = (object)[
                 "query" => "SELECT ni.ingredients_idingredients, ni.type, i.name FROM not_ingredient ni 
@@ -80,11 +95,14 @@ class OrderService{
         }
         return (object)["error"=>false, "msg"=>$msg];
     }
-    public static function updateStatus(string $idOrder, int $status, string $users_idusers){
+    
+    public static function updateStatus(int $status, string $idOrder, string $users_idusers){
+        $query = []; 
+        
         switch ($status) {
             case 1:
                 $query[] = (object)[
-                    "query" => "UPDATE `order` SET status=?, start_order = CURRENT_TIMESTAMP() WHERE idorder=?",
+                    "query" => "UPDATE `order` SET status=?, start_order=CURRENT_TIMESTAMP() WHERE idorder=?",
                     "params" => [$status, $idOrder]
                 ];
                 $query[] = (object)[
@@ -94,11 +112,11 @@ class OrderService{
                 break;
             case 2:
                 $query[] = (object)[
-                    "query" => "UPDATE `order` SET status=?, finish_order = CURRENT_TIMESTAMP() WHERE idorder=?",
+                    "query" => "UPDATE `order` SET status=?, finish_order=CURRENT_TIMESTAMP() WHERE idorder=?",
                     "params" => [$status, $idOrder]
                 ];
                 $query[] = (object)[
-                    "query" => "UPDATE `users` SET actual_order=null WHERE idusers=?",
+                    "query" => "UPDATE `users` SET actual_order=NULL WHERE idusers=?",
                     "params" => [$users_idusers]
                 ];
                 break;
@@ -117,15 +135,28 @@ class OrderService{
         }
         return db::save_transaction($query);
     }
+    
     public static function lastOrder(string $iduser){
         $query = (object)[
-            "query" => "SELECT u.actual_order, o.status FROM users u JOIN `order` o ON o.idorder= u.actual_order WHERE u.idusers = ?",
+            "query" => "SELECT u.actual_order, o.status FROM users u JOIN `order` o ON o.idorder=u.actual_order WHERE u.idusers=?",
             "params" => [$iduser]
         ];
         $res = db::query_one($query);
-        if($res->msg->status == 1){
+        if(!$res->error && isset($res->msg->status) && $res->msg->status == 1){
             return self::viewOrder($res->msg->actual_order);
         }
         return ['error'=>false,'msg'=>null];
     }
+
+    public static function viewOrdersByUser(string $idUser){
+        $query = (object)[
+            "query" => "SELECT o.idorder, o.client, o.total, o.status, o.comments 
+                        FROM `order` AS o 
+                        WHERE o.active='1' AND o.users_idusers = ? 
+                        ORDER BY o.date DESC", 
+            "params" => [$idUser]
+        ];
+        return db::query($query);
+    }
 }
+?>
